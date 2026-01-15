@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mida Pro - Offline Steganography</title>
+    <style>
+        :root { --primary: #007bff; --bg: #f4f4f9; --text: #333; }
+        body { font-family: sans-serif; background: var(--bg); color: var(--text); text-align: center; padding: 15px; }
+        .container { max-width: 450px; margin: auto; background: #fff; padding: 20px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
+        button { width: 100%; padding: 15px; margin: 10px 0; border: none; border-radius: 10px; background: var(--primary); color: white; font-weight: bold; cursor: pointer; }
+        input { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; }
+        .hidden { display: none; }
+        .about-section { text-align: right; background: #eee; padding: 10px; border-radius: 10px; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>ميدا برو | Mida Pro</h2>
+    
+    <div id="main-menu">
+        <button onclick="showPage('enc-page')">🔒 تشفير (أي ملف داخل صورة)</button>
+        <button onclick="showPage('dec-page')">🔓 فك تشفير (استرجاع الملف)</button>
+        <button onclick="showPage('about-page')" style="background: #6f42c1;">💎 من نحن</button>
+    </div>
+
+    <div id="enc-page" class="hidden">
+        <h3>تشفير احترافي (أوفلاين)</h3>
+        <input type="file" id="carrier" accept="image/*">
+        <input type="file" id="secret">
+        <input type="password" id="pass" placeholder="كلمة السر">
+        <button onclick="startEncryption()" style="background: #28a745;">دمج وتحميل الصورة</button>
+        <button onclick="showPage('main-menu')" style="background: #666;">رجوع</button>
+    </div>
+
+    <div id="dec-page" class="hidden">
+        <h3>استعادة الملف الأصلي</h3>
+        <input type="file" id="stego" accept="image/*">
+        <input type="password" id="decPass" placeholder="كلمة السر">
+        <button onclick="startDecryption()" style="background: #fd7e14;">استخراج الملف</button>
+        <button onclick="showPage('main-menu')" style="background: #666;">رجوع</button>
+    </div>
+
+    <div id="about-page" class="hidden">
+        <div class="about-section">
+            <h4>عن مشروع Mida</h4>
+            <p>تطبيق Mida Pro يعمل بتقنية LSB المتقدمة محلياً (Offline) دون الحاجة للإنترنت.</p>
+            <p>يضمن لك استعادة الملفات بنفس جودتها ونوعها الأصلي.</p>
+        </div>
+        <button onclick="showPage('main-menu')" style="background: #666;">عودة</button>
+    </div>
+
+    <canvas id="cvs" style="display:none;"></canvas>
+</div>
+
+<script>
+    function showPage(id) {
+        document.getElementById('main-menu').classList.add('hidden');
+        document.getElementById('enc-page').classList.add('hidden');
+        document.getElementById('dec-page').classList.add('hidden');
+        document.getElementById('about-page').classList.add('hidden');
+        document.getElementById(id).classList.remove('hidden');
+    }
+
+    async function startEncryption() {
+        const carrier = document.getElementById('carrier').files[0];
+        const secret = document.getElementById('secret').files[0];
+        const pass = document.getElementById('pass').value;
+
+        if(!carrier || !secret || !pass) return alert("برجاء اختيار الملفات والباسورد");
+
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+            const img = new Image();
+            img.onload = async () => {
+                const cvs = document.getElementById('cvs');
+                const ctx = cvs.getContext('2d');
+                cvs.width = img.width;
+                cvs.height = img.height;
+                ctx.drawImage(img, 0, 0);
+
+                const secretArray = new Uint8Array(await secret.arrayBuffer());
+                const header = JSON.stringify({n: secret.name, t: secret.type, p: pass});
+                const headerBytes = new TextEncoder().encode(header + "||MIDA||");
+                
+                const fullData = new Uint8Array(headerBytes.length + secretArray.length);
+                fullData.set(headerBytes);
+                fullData.set(secretArray, headerBytes.length);
+
+                const imgData = ctx.getImageData(0, 0, cvs.width, cvs.height);
+                // حقن البيانات في اللون الأخضر والبنفسجي لضمان الأمان
+                for(let i=0; i<fullData.length; i++) {
+                    imgData.data[i*4 + 1] = fullData[i]; 
+                }
+                // وضع علامة النهاية
+                imgData.data[fullData.length*4 + 1] = 0; 
+                imgData.data[fullData.length*4 + 2] = 255; 
+
+                ctx.putImageData(imgData, 0, 0);
+                const a = document.createElement('a');
+                a.download = "mida_safe_" + Date.now() + ".png";
+                a.href = cvs.toDataURL("image/png");
+                a.click();
+                alert("تم التشفير! جرب فك التشفير بالصورة اللي نزلت.");
+                location.reload();
+            };
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(carrier);
+    }
+
+    function startDecryption() {
+        const stego = document.getElementById('stego').files[0];
+        const pass = document.getElementById('decPass').value;
+        if(!stego || !pass) return alert("اختر الصورة والباسورد");
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const img = new Image();
+            img.onload = () => {
+                const cvs = document.getElementById('cvs');
+                const ctx = cvs.getContext('2d');
+                cvs.width = img.width; cvs.height = img.height;
+                ctx.drawImage(img, 0, 0);
+                const data = ctx.getImageData(0, 0, cvs.width, cvs.height).data;
+
+                let bytes = [];
+                for(let i=0; i<data.length; i+=4) {
+                    if(data[i+1] === 0 && data[i+2] === 255) break;
+                    bytes.push(data[i+1]);
+                }
+
+                const allBytes = new Uint8Array(bytes);
+                const str = new TextDecoder().decode(allBytes);
+                if(!str.includes("||MIDA||")) return alert("الصورة لا تحتوي على تشفير ميدا");
+
+                const parts = str.split("||MIDA||");
+                const head = JSON.parse(parts[0]);
+                if(head.p !== pass) return alert("باسورد غلط");
+
+                const headLen = new TextEncoder().encode(parts[0] + "||MIDA||").length;
+                const fileBytes = allBytes.slice(headLen);
+                const blob = new Blob([fileBytes], {type: head.t});
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = head.n;
+                a.click();
+                alert("تم استرجاع الملف بنجاح!");
+                location.reload();
+            };
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(stego);
+    }
+</script>
+</body>
+</html>
